@@ -7,7 +7,10 @@ enum FilterEngine {
     private static let stampLock = NSLock()
     private static var stampCache: (key: String, image: CIImage)?
 
-    static func apply(_ source: CIImage, preset p: LookPreset, adj: Adjustments, date: Date) -> CIImage {
+    /// `seed` fixes where the light leak lands, so the preview matches the saved photo
+    /// and the leak does not jump around every frame.
+    static func apply(_ source: CIImage, preset p: LookPreset, adj: Adjustments, date: Date,
+                      seed: UInt64 = 1) -> CIImage {
         var img = source.transformed(by: CGAffineTransform(translationX: -source.extent.minX,
                                                            y: -source.extent.minY))
         if let a = p.aspect { img = crop(img, aspect: CGFloat(a)) }
@@ -126,7 +129,7 @@ enum FilterEngine {
         }
         let leakAmount = p.leak * adj.leak
         if leakAmount > 0.01 {
-            img = leak(img, strength: leakAmount)
+            img = leak(img, strength: leakAmount, seed: seed)
         }
         if p.stamp && adj.stamp, let s = stamp(size: extent.size, date: date) {
             img = s.composited(over: img)
@@ -148,8 +151,9 @@ enum FilterEngine {
     }
 
     private static func chromatic(_ img: CIImage, shift: CGFloat, extent: CGRect) -> CIImage {
+        let src = img.clampedToExtent()
         func channel(_ r: Double, _ g: Double, _ b: Double) -> CIImage {
-            img.applyingFilter("CIColorMatrix", parameters: [
+            src.applyingFilter("CIColorMatrix", parameters: [
                 "inputRVector": CIVector(x: r, y: 0, z: 0, w: 0),
                 "inputGVector": CIVector(x: 0, y: g, z: 0, w: 0),
                 "inputBVector": CIVector(x: 0, y: 0, z: b, w: 0),
@@ -185,11 +189,12 @@ enum FilterEngine {
         return noise.applyingFilter("CIOverlayBlendMode", parameters: [kCIInputBackgroundImageKey: img])
     }
 
-    private static func leak(_ img: CIImage, strength: Double) -> CIImage {
+    private static func leak(_ img: CIImage, strength: Double, seed: UInt64) -> CIImage {
+        var rng = SeededRNG(seed: seed)
         let e = img.extent
-        let fromLeft = Bool.random()
+        let fromLeft = Bool.random(using: &rng)
         let cx = fromLeft ? e.minX : e.maxX
-        let cy = e.minY + e.height * CGFloat.random(in: 0.15...0.9)
+        let cy = e.minY + e.height * CGFloat.random(in: 0.15...0.9, using: &rng)
         let big = max(e.width, e.height)
 
         func blob(_ center: CGPoint, _ radius: CGFloat, _ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: Double) -> CIImage? {
@@ -204,9 +209,9 @@ enum FilterEngine {
 
         var out = img
         let layers: [(CGPoint, CGFloat, CGFloat, CGFloat, CGFloat, Double)] = [
-            (CGPoint(x: cx, y: cy), big * CGFloat.random(in: 0.5...0.85), 1.0, 0.30, 0.05, strength * 0.9),
-            (CGPoint(x: cx, y: cy + big * 0.12), big * CGFloat.random(in: 0.25...0.45), 1.0, 0.75, 0.10, strength * 0.7),
-            (CGPoint(x: fromLeft ? e.minX : e.maxX, y: e.minY + e.height * CGFloat.random(in: 0...0.4)),
+            (CGPoint(x: cx, y: cy), big * CGFloat.random(in: 0.5...0.85, using: &rng), 1.0, 0.30, 0.05, strength * 0.9),
+            (CGPoint(x: cx, y: cy + big * 0.12), big * CGFloat.random(in: 0.25...0.45, using: &rng), 1.0, 0.75, 0.10, strength * 0.7),
+            (CGPoint(x: fromLeft ? e.minX : e.maxX, y: e.minY + e.height * CGFloat.random(in: 0...0.4, using: &rng)),
              big * 0.5, 0.9, 0.10, 0.20, strength * 0.5)
         ]
         for l in layers {
@@ -268,5 +273,18 @@ enum FilterEngine {
         let canvas = CGRect(x: 0, y: 0, width: w + side * 2, height: h + top + bottom)
         let bg = CIImage(color: color).cropped(to: canvas)
         return img.transformed(by: CGAffineTransform(translationX: side, y: bottom)).composited(over: bg)
+    }
+}
+
+/// Small deterministic RNG (SplitMix64) for repeatable light leaks.
+struct SeededRNG: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed &+ 0x9E3779B97F4A7C15 }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
     }
 }

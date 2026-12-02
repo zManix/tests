@@ -22,7 +22,7 @@ final class RenderTests: XCTestCase {
             let base = (name as NSString).deletingPathExtension
             for p in LookPreset.all {
                 let out = FilterEngine.apply(src, preset: p, adj: Adjustments(), date: date)
-                let space = src.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+                let space = src.colorSpace.flatMap({ $0.model == .rgb ? $0 : nil }) ?? CGColorSpace(name: CGColorSpace.sRGB)!
                 let jpeg = try XCTUnwrap(ctx.jpegRepresentation(of: out, colorSpace: space, options: [:]))
                 try jpeg.write(to: URL(fileURLWithPath: outDir).appendingPathComponent("\(base)__\(p.id).jpg"))
             }

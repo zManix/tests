@@ -43,6 +43,7 @@ final class CameraManager: NSObject, ObservableObject,
     private let lock = NSLock()
     private var livePreset = LookPreset.all[1]
     private var liveAdj = Adjustments()
+    private var leakSeed = UInt64.random(in: 1...UInt64.max)
 
     override init() {
         super.init()
@@ -56,9 +57,16 @@ final class CameraManager: NSObject, ObservableObject,
         lock.unlock()
     }
 
-    private func look() -> (LookPreset, Adjustments) {
+    private func look() -> (LookPreset, Adjustments, UInt64) {
         lock.lock(); defer { lock.unlock() }
-        return (livePreset, liveAdj)
+        return (livePreset, liveAdj, leakSeed)
+    }
+
+    /// New light leak position for the next shot (called after each capture).
+    private func rerollLeak() {
+        lock.lock()
+        leakSeed = UInt64.random(in: 1...UInt64.max)
+        lock.unlock()
     }
 
     private func post(_ text: String) {
@@ -172,8 +180,8 @@ final class CameraManager: NSObject, ObservableObject,
         let s = min(1, 1000 / longSide)
         if s < 1 { ci = ci.transformed(by: CGAffineTransform(scaleX: s, y: s)) }
 
-        let (p, a) = look()
-        let out = FilterEngine.apply(ci, preset: p, adj: a, date: Date())
+        let (p, a, seed) = look()
+        let out = FilterEngine.apply(ci, preset: p, adj: a, date: Date(), seed: seed)
         if let cg = ciContext.createCGImage(out, from: out.extent) {
             DispatchQueue.main.async { self.previewView?.display(cg) }
         }
@@ -199,15 +207,19 @@ final class CameraManager: NSObject, ObservableObject,
 
     /// Applies the current look to image data (camera or imported) and saves it to Photos.
     func process(data: Data) {
-        let (p, a) = look()
+        let (p, a, seed) = look()
+        rerollLeak()
         DispatchQueue.global(qos: .userInitiated).async {
             guard let ci = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
                 self.post("Could not read image")
                 return
             }
-            let out = FilterEngine.apply(ci, preset: p, adj: a, date: Date())
+            let out = FilterEngine.apply(ci, preset: p, adj: a, date: Date(), seed: seed)
             let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+            // Keep the source color space (iPhone photos are Display P3). Tagging P3 pixels
+            // as sRGB would make every saved photo look washed out.
+            guard let space = ci.colorSpace.flatMap({ $0.model == .rgb ? $0 : nil })
+                    ?? CGColorSpace(name: CGColorSpace.sRGB),
                   let jpeg = self.ciContext.jpegRepresentation(of: out, colorSpace: space, options: [quality: 0.92])
             else {
                 self.post("Render failed")
