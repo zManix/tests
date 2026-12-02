@@ -52,7 +52,7 @@ enum FilterEngine {
             "inputSaturation": p.saturation,
             "inputContrast": p.contrast,
             "inputBrightness": p.brightness
-        ])
+        ]).cropped(to: extent)
 
         // Fade and split toning in one per channel curve: f(x) = fade + (1-fade)x + s(1-x)^2 + h x^2
         let fade = p.fade * adj.fade
@@ -64,7 +64,7 @@ enum FilterEngine {
             "inputGreenCoefficients": curve(p.shadowTint[1], p.highlightTint[1]),
             "inputBlueCoefficients": curve(p.shadowTint[2], p.highlightTint[2]),
             "inputAlphaCoefficients": CIVector(x: 0, y: 1, z: 0, w: 0)
-        ])
+        ]).cropped(to: extent)
 
         // Optics
         if p.softness > 0.01 {
@@ -154,7 +154,7 @@ enum FilterEngine {
         ]).applyingFilter("CIColorClamp", parameters: [
             "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 1),
             "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)
-        ])
+        ]).cropped(to: extent)
         let blurred = hi.clampedToExtent()
             .applyingFilter("CIGaussianBlur", parameters: ["inputRadius": radius])
             .cropped(to: extent)
@@ -189,25 +189,30 @@ enum FilterEngine {
             .cropped(to: extent)
     }
 
+    /// Mono film grain, added (not overlaid) so its strength is predictable:
+    /// uniform noise of width k has a std of k/sqrt(12), so amount 0.3 is ~3.5% grain.
     private static func grain(_ img: CIImage, amount: Double, size: Double, scale: CGFloat) -> CIImage {
         guard let base = CIFilter(name: "CIRandomGenerator")?.outputImage else { return img }
-        let s = max(0.6, CGFloat(size) * scale)
-        // Noise std is about k/6, so amount 0.3 gives ~4.5% grain in the midtones.
-        let k = amount * 0.9
+        let extent = img.extent
+        let s = max(1, CGFloat(size) * scale)
+        let k = amount * 0.4
         let off = CGPoint(x: CGFloat.random(in: 0...2000), y: CGFloat.random(in: 0...2000))
-        let bias = 0.5 * (1 - k)
+        // One random channel copied to RGB, centered on zero, alpha 0 so the add keeps
+        // the photo's alpha. A tiny blur makes it clump like film instead of glitter.
         let noise = base
             .transformed(by: CGAffineTransform(translationX: off.x, y: off.y))
             .transformed(by: CGAffineTransform(scaleX: s, y: s))
-            .cropped(to: img.extent)
+            .applyingFilter("CIGaussianBlur", parameters: ["inputRadius": 0.35 * Double(s)])
             .applyingFilter("CIColorMatrix", parameters: [
-                "inputRVector": CIVector(x: k / 3, y: k / 3, z: k / 3, w: 0),
-                "inputGVector": CIVector(x: k / 3, y: k / 3, z: k / 3, w: 0),
-                "inputBVector": CIVector(x: k / 3, y: k / 3, z: k / 3, w: 0),
+                "inputRVector": CIVector(x: k, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: k, y: 0, z: 0, w: 0),
+                "inputBVector": CIVector(x: k, y: 0, z: 0, w: 0),
                 "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
-                "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 1)
+                "inputBiasVector": CIVector(x: -k / 2, y: -k / 2, z: -k / 2, w: 0)
             ])
-        return noise.applyingFilter("CIOverlayBlendMode", parameters: [kCIInputBackgroundImageKey: img])
+            .cropped(to: extent)
+        return noise.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: img])
+            .cropped(to: extent)
     }
 
     private static func leak(_ img: CIImage, strength: Double, seed: UInt64) -> CIImage {

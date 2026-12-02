@@ -71,8 +71,8 @@ extension LookPreset {
         },
 
         make("greenflash", "Green Flash", "Green cast disposable") {
-            $0.warmth = 0.05; $0.tint = -0.3; $0.saturation = 1.0; $0.contrast = 1.15
-            $0.fade = 0.05; $0.shadowTint = [0.0, 0.04, 0.02]
+            $0.tint = -0.6; $0.saturation = 1.0; $0.contrast = 1.15
+            $0.fade = 0.05; $0.shadowTint = [0.0, 0.05, 0.02]; $0.highlightTint = [-0.01, 0.02, -0.02]
             $0.vignette = 0.7; $0.grain = 0.3; $0.grainSize = 1.3; $0.leak = 0.12; $0.stamp = true
         },
 
@@ -97,13 +97,13 @@ extension LookPreset {
         make("film400", "Film 400", "Everyday negative stock feel") {
             $0.warmth = 0.08; $0.saturation = 0.95; $0.contrast = 1.06; $0.fade = 0.05
             $0.shadowTint = [0.0, 0.015, 0.03]; $0.highlightTint = [0.02, 0.01, -0.01]
-            $0.grain = 0.35; $0.grainSize = 1.2; $0.bloom = 0.15; $0.vignette = 0.25
+            $0.grain = 0.3; $0.grainSize = 1.2; $0.bloom = 0.15; $0.vignette = 0.25
         },
 
         make("warm80s", "Warm 80s", "Sun soaked family album") {
             $0.warmth = 0.25; $0.saturation = 1.05; $0.contrast = 1.05; $0.fade = 0.08
             $0.shadowTint = [0.04, 0.02, 0.0]; $0.highlightTint = [0.03, 0.01, -0.02]
-            $0.leak = 0.3; $0.grain = 0.25; $0.vignette = 0.4; $0.stamp = true
+            $0.leak = 0.22; $0.grain = 0.25; $0.vignette = 0.4; $0.stamp = true
         },
 
         make("slide", "Slide Pop", "Saturated slide film") {
@@ -125,12 +125,12 @@ extension LookPreset {
 
         make("mono", "Mono Grit", "Contrasty black and white") {
             $0.mono = true; $0.contrast = 1.3; $0.fade = 0.05
-            $0.grain = 0.4; $0.grainSize = 1.3; $0.vignette = 0.5
+            $0.grain = 0.35; $0.grainSize = 1.3; $0.vignette = 0.5
         },
 
         make("black", "Black Cam", "Crushed, moody mono") {
             $0.mono = true; $0.contrast = 1.45; $0.brightness = -0.03
-            $0.grain = 0.5; $0.grainSize = 1.4; $0.vignette = 0.7; $0.bloom = 0.3
+            $0.grain = 0.45; $0.grainSize = 1.4; $0.vignette = 0.7; $0.bloom = 0.3
         },
 
         make("vhs", "Night VHS", "Soft tape look with scanlines") {
