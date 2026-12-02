@@ -189,29 +189,30 @@ enum FilterEngine {
             .cropped(to: extent)
     }
 
-    /// Mono film grain, added (not overlaid) so its strength is predictable:
-    /// uniform noise of width k has a std of k/sqrt(12), so amount 0.3 is ~3.5% grain.
+    /// Mono film grain. CIRandomGenerator has random alpha and CIColorMatrix divides RGB by
+    /// alpha, so the noise is taken from the alpha channel itself (which is never divided)
+    /// and written out opaque. Overlay keeps the grain strongest in the midtones like film.
+    /// Midtone grain std is about 0.2 * k, so amount 0.3 gives ~3.5%.
     private static func grain(_ img: CIImage, amount: Double, size: Double, scale: CGFloat) -> CIImage {
         guard let base = CIFilter(name: "CIRandomGenerator")?.outputImage else { return img }
         let extent = img.extent
         let s = max(1, CGFloat(size) * scale)
-        let k = amount * 0.4
+        let k = amount * 0.6
         let off = CGPoint(x: CGFloat.random(in: 0...2000), y: CGFloat.random(in: 0...2000))
-        // One random channel copied to RGB, centered on zero, alpha 0 so the add keeps
-        // the photo's alpha. A tiny blur makes it clump like film instead of glitter.
+        let mid = 0.5 - k / 2
         let noise = base
             .transformed(by: CGAffineTransform(translationX: off.x, y: off.y))
             .transformed(by: CGAffineTransform(scaleX: s, y: s))
             .applyingFilter("CIGaussianBlur", parameters: ["inputRadius": 0.35 * Double(s)])
             .applyingFilter("CIColorMatrix", parameters: [
-                "inputRVector": CIVector(x: k, y: 0, z: 0, w: 0),
-                "inputGVector": CIVector(x: k, y: 0, z: 0, w: 0),
-                "inputBVector": CIVector(x: k, y: 0, z: 0, w: 0),
+                "inputRVector": CIVector(x: 0, y: 0, z: 0, w: k),
+                "inputGVector": CIVector(x: 0, y: 0, z: 0, w: k),
+                "inputBVector": CIVector(x: 0, y: 0, z: 0, w: k),
                 "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
-                "inputBiasVector": CIVector(x: -k / 2, y: -k / 2, z: -k / 2, w: 0)
+                "inputBiasVector": CIVector(x: mid, y: mid, z: mid, w: 1)
             ])
             .cropped(to: extent)
-        return noise.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: img])
+        return noise.applyingFilter("CIOverlayBlendMode", parameters: [kCIInputBackgroundImageKey: img])
             .cropped(to: extent)
     }
 
