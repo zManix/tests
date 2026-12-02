@@ -21,7 +21,7 @@ enum FilterEngine {
         if p.fisheye > 0.01 {
             img = img.applyingFilter("CIBumpDistortion", parameters: [
                 "inputCenter": CIVector(x: extent.midX, y: extent.midY),
-                "inputRadius": hypot(extent.width, extent.height) * 0.45,
+                "inputRadius": hypot(extent.width, extent.height) * 0.5,
                 "inputScale": p.fisheye
             ]).cropped(to: extent)
         }
@@ -81,10 +81,7 @@ enum FilterEngine {
         }
         let bloom = p.bloom * adj.bloom
         if bloom > 0.01 {
-            img = img.applyingFilter("CIBloom", parameters: [
-                "inputRadius": max(1.0, p.bloomRadius * Double(scale)),
-                "inputIntensity": bloom
-            ]).cropped(to: extent)
+            img = glow(img, amount: bloom, radius: max(1.0, p.bloomRadius * Double(scale)), extent: extent)
         }
         if p.chroma > 0.01 {
             img = chromatic(img, shift: CGFloat(p.chroma) * scale, extent: extent)
@@ -142,6 +139,29 @@ enum FilterEngine {
 
     // MARK: Helpers
 
+    /// Highlight-only glow: pulls out the brightest tones, blurs them and screens them back.
+    /// Unlike CIBloom it leaves midtones and shadows alone, so skies don't blow out.
+    private static func glow(_ img: CIImage, amount: Double, radius: Double, extent: CGRect) -> CIImage {
+        let knee = 0.62
+        let gain = amount / (1 - knee)
+        let bias = -knee * gain
+        let hi = img.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: gain, y: 0, z: 0, w: 0),
+            "inputGVector": CIVector(x: 0, y: gain, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: gain, w: 0),
+            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+            "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 0)
+        ]).applyingFilter("CIColorClamp", parameters: [
+            "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 1),
+            "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)
+        ])
+        let blurred = hi.clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: ["inputRadius": radius])
+            .cropped(to: extent)
+        return blurred.applyingFilter("CIScreenBlendMode", parameters: [kCIInputBackgroundImageKey: img])
+            .cropped(to: extent)
+    }
+
     private static func crop(_ img: CIImage, aspect: CGFloat) -> CIImage {
         let w = img.extent.width, h = img.extent.height
         var cw = w, ch = h
@@ -172,7 +192,8 @@ enum FilterEngine {
     private static func grain(_ img: CIImage, amount: Double, size: Double, scale: CGFloat) -> CIImage {
         guard let base = CIFilter(name: "CIRandomGenerator")?.outputImage else { return img }
         let s = max(0.6, CGFloat(size) * scale)
-        let k = amount * 3.0
+        // Noise std is about k/6, so amount 0.3 gives ~4.5% grain in the midtones.
+        let k = amount * 0.9
         let off = CGPoint(x: CGFloat.random(in: 0...2000), y: CGFloat.random(in: 0...2000))
         let bias = 0.5 * (1 - k)
         let noise = base
@@ -209,10 +230,10 @@ enum FilterEngine {
 
         var out = img
         let layers: [(CGPoint, CGFloat, CGFloat, CGFloat, CGFloat, Double)] = [
-            (CGPoint(x: cx, y: cy), big * CGFloat.random(in: 0.5...0.85, using: &rng), 1.0, 0.30, 0.05, strength * 0.9),
-            (CGPoint(x: cx, y: cy + big * 0.12), big * CGFloat.random(in: 0.25...0.45, using: &rng), 1.0, 0.75, 0.10, strength * 0.7),
+            (CGPoint(x: cx, y: cy), big * CGFloat.random(in: 0.35...0.6, using: &rng), 1.0, 0.30, 0.05, strength * 0.8),
+            (CGPoint(x: cx, y: cy + big * 0.12), big * CGFloat.random(in: 0.18...0.32, using: &rng), 1.0, 0.75, 0.10, strength * 0.6),
             (CGPoint(x: fromLeft ? e.minX : e.maxX, y: e.minY + e.height * CGFloat.random(in: 0...0.4, using: &rng)),
-             big * 0.5, 0.9, 0.10, 0.20, strength * 0.5)
+             big * 0.35, 0.9, 0.10, 0.20, strength * 0.35)
         ]
         for l in layers {
             if let b = blob(l.0, l.1, l.2, l.3, l.4, l.5) {
