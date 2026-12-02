@@ -1,0 +1,87 @@
+name: RetroCam
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['RetroCam/**', '.github/workflows/retrocam.yml']
+  workflow_dispatch:
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: RetroCam
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Build unsigned (Release, iphoneos)
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild \
+            -project RetroCam.xcodeproj \
+            -scheme RetroCam \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
+          test -d build/Build/Products/Release-iphoneos/RetroCam.app
+      - name: Package IPA
+        run: |
+          rm -rf Payload RetroCam.ipa
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/RetroCam.app Payload/
+          zip -qry RetroCam.ipa Payload
+          unzip -l RetroCam.ipa | tail -n 25
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RetroCam-unsigned-ipa
+          path: RetroCam/RetroCam.ipa
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: RetroCam/build.log
+
+  render:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: RetroCam
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Fetch sample photos
+        run: |
+          mkdir -p "$RUNNER_TEMP/photos"
+          for id in 1027 1015 823 342 1025 399; do
+            curl -fsSL -o "$RUNNER_TEMP/photos/p$id.jpg" "https://picsum.photos/id/$id/1500/2000"
+          done
+      - name: Render all looks in the Simulator
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          export TEST_RUNNER_RENDER_IN="$RUNNER_TEMP/photos"
+          export TEST_RUNNER_RENDER_OUT="$RUNNER_TEMP/renders"
+          xcodebuild -project RetroCam.xcodeproj -scheme RetroCamRender \
+            -destination "id=$UDID" -derivedDataPath build test 2>&1 \
+            | tee test.log | grep -E "error:|Test Case|TEST|Executed" || true
+          ls "$RUNNER_TEMP/renders" | wc -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renders
+          path: ${{ runner.temp }}/renders
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log
+          path: RetroCam/test.log

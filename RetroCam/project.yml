@@ -1,0 +1,66 @@
+name: RetroCam
+options:
+  bundleIdPrefix: ch.manaia
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  RetroCam:
+    type: application
+    platform: iOS
+    sources:
+      - path: RetroCam
+    info:
+      path: RetroCam/Info.plist
+      properties:
+        CFBundleDisplayName: Retro Cam
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSCameraUsageDescription: Retro Cam needs the camera to take photos.
+        NSPhotoLibraryAddUsageDescription: Retro Cam saves your photos to your library.
+        NSPhotoLibraryUsageDescription: Retro Cam applies looks to photos you pick.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ch.manaia.retrocam
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+
+  # Dev only: renders every look onto sample photos in the iOS Simulator so the
+  # presets can be judged on real Core Image output. Not part of the app.
+  RetroCamRenderTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: RetroCam/FilterEngine.swift
+      - path: RetroCam/Presets.swift
+      - path: RenderTests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: ch.manaia.retrocam.rendertests
+
+schemes:
+  RetroCam:
+    build:
+      targets:
+        RetroCam: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  RetroCamRender:
+    build:
+      targets:
+        RetroCamRenderTests: [test]
+    test:
+      config: Debug
+      targets:
+        - RetroCamRenderTests
